@@ -44,7 +44,14 @@ write_state() {
     "$(json_escape "$error_phase")" "$(json_escape "$error_source")" > "$tmp"
   mv -f "$tmp" "$STATE_FILE"
 }
-now_ms() { date +%s%3N; }
+# Read whole nanoseconds and divide instead of using date's %3N width:
+# Ubuntu 26.04's uutils date truncates %3N after dropping leading zeroes,
+# producing non-monotonic millisecond timestamps.
+now_ms() {
+  local ns
+  ns="$(date +%s%N)"
+  echo $(( 10#$ns / 1000000 ))
+}
 mkdir -p "$DEST_ROOT"
 if command -v flock >/dev/null 2>&1; then
   exec 9>"$LOCK"

@@ -117,11 +117,11 @@ restart_trace() {
 }
 
 now_ms() {
-  local value
-  value="$(date +%s%3N 2>/dev/null)"
-  case "$value" in
+  local ns
+  ns="$(date +%s%N 2>/dev/null)"
+  case "$ns" in
     ''|*[!0-9]*) echo 0 ;;
-    *)           echo "$value" ;;
+    *)           echo $(( 10#$ns / 1000000 )) ;;
   esac
 }
 

@@ -14,6 +14,14 @@ check() {
   if eval "$2"; then echo "ok   - $name"; PASS=$((PASS + 1))
   else echo "FAIL - $name"; FAIL=$((FAIL + 1)); fi
 }
+# Read whole nanoseconds and divide instead of using date's %3N width:
+# Ubuntu 26.04's uutils date truncates %3N after dropping leading zeroes,
+# producing non-monotonic millisecond timestamps.
+now_ms() {
+  local ns
+  ns="$(date +%s%N)"
+  echo $(( 10#$ns / 1000000 ))
+}
 state_field() {
   python3 - "$1" "$2" <<'PY'
 import json,sys
@@ -150,9 +158,9 @@ check "bare Lua source never embeds its bearer in the request URL" \
 # slow but healthy connection into a total failure.
 D0A="$TMP/d0a"; mkdir -p "$D0A"; C0A="$TMP/c0a.bin"; : > "$C0A"
 write_candidate "$C0A" 0 "Slow connection" "http://127.0.0.1:$PORT/slow.zip" 200
-START=$(date +%s%3N)
+START=$(now_ms)
 COLLECTION_DEADLINE=0.2 SPEED_TIME=1 ALLOW_HTTP=1 "$SCRIPT" 1134710 "$D0A/state.json" "$D0A" "$C0A" "$TMP/no-coverage" >/dev/null 2>&1
-ELAPSED=$(( $(date +%s%3N) - START ))
+ELAPSED=$(( $(now_ms) - START ))
 check "sub-kilobyte healthy transfer is accepted" '[[ -f "$D0A/extracted_1134710/source_0000/payload.bin" ]]'
 check "slow transfer continues beyond fast-path deadline" '[[ "$ELAPSED" -ge 1000 ]]'
 
@@ -189,13 +197,13 @@ check "archive metadata symlink is rejected" \
 # own inactivity guard rather than by the shared fast-path deadline.
 D0C="$TMP/d0c"; mkdir -p "$D0C"; C0C="$TMP/c0c.bin"; : > "$C0C"
 write_candidate "$C0C" 0 "Stalled" "http://127.0.0.1:$PORT/dead.zip" 200
-START=$(date +%s%3N)
+START=$(now_ms)
 if COLLECTION_DEADLINE=0.2 SPEED_TIME=1 ALLOW_HTTP=1 "$SCRIPT" 1134710 "$D0C/state.json" "$D0C" "$C0C" "$TMP/no-coverage" >/dev/null 2>&1; then
   STALLED_RC=0
 else
   STALLED_RC=$?
 fi
-ELAPSED=$(( $(date +%s%3N) - START ))
+ELAPSED=$(( $(now_ms) - START ))
 check "fully stalled source still fails" '[[ "$STALLED_RC" -ne 0 && "$(state_field "$D0C/state.json" status)" == "failed" ]]'
 # curl's 1-second inactivity guard should finish well before the fixture's
 # 10-second server stall, with room for scheduling delays on CI runners.
@@ -252,13 +260,13 @@ check "a healthy fallback survives another source daily limit" \
 # Cancellation must stop an active transfer rather than only closing the UI.
 D0G="$TMP/d0g"; mkdir -p "$D0G"; C0G="$TMP/c0g.bin"; : > "$C0G"
 write_candidate "$C0G" 0 "Dead" "http://127.0.0.1:$PORT/dead.zip" 200
-START=$(date +%s%3N)
+START=$(now_ms)
 SPEED_TIME=9 ALLOW_HTTP=1 "$SCRIPT" 1134710 "$D0G/state.json" "$D0G" "$C0G" "$TMP/no-coverage" "$D0G/stop" >/dev/null 2>&1 &
 CANCEL_PID=$!
 sleep 0.2
 printf cancel > "$D0G/stop"
 wait "$CANCEL_PID" || true
-ELAPSED=$(( $(date +%s%3N) - START ))
+ELAPSED=$(( $(now_ms) - START ))
 check "stop marker produces terminal cancelled state" \
   '[[ "$(state_field "$D0G/state.json" status)" == "cancelled" ]]'
 check "cancel interrupts active transfer promptly" '[[ "$ELAPSED" -lt 3000 ]]'
@@ -286,9 +294,9 @@ D3="$TMP/d3"; mkdir -p "$D3"; C3="$TMP/c3.bin"; : > "$C3"
 write_candidate "$C3" 0 "Covered" "http://127.0.0.1:$PORT/fast.zip" 200
 write_candidate "$C3" 1 "Dead" "http://127.0.0.1:$PORT/dead.zip" 200
 printf '1134711\t9001\n' > "$TMP/coverage"
-START=$(date +%s%3N)
+START=$(now_ms)
 COLLECTION_DEADLINE=5 COVERAGE_GRACE=0.2 SPEED_TIME=9 ALLOW_HTTP=1 "$SCRIPT" 1134710 "$D3/state.json" "$D3" "$C3" "$TMP/coverage" >/dev/null 2>&1
-ELAPSED=$(( $(date +%s%3N) - START ))
+ELAPSED=$(( $(now_ms) - START ))
 check "exact coverage closes collection early" '[[ "$ELAPSED" -lt 2000 ]]'
 check "covered source collected" '[[ -f "$D3/extracted_1134710/source_0000/1134711_9001.manifest" ]]'
 check "dead source excluded" '[[ ! -d "$D3/extracted_1134710/source_0001" ]]'
@@ -309,10 +317,10 @@ check "active large source survives coverage grace and startup deadline" '[[ -f 
 D3AA="$TMP/d3aa"; mkdir -p "$D3AA"; C3AA="$TMP/c3aa.bin"; : > "$C3AA"
 write_candidate "$C3AA" 0 "Fast usable" "http://127.0.0.1:$PORT/fast.zip" 200
 write_candidate "$C3AA" 1 "Large enrichment" "http://127.0.0.1:$PORT/paced.zip" 200
-START=$(date +%s%3N)
+START=$(now_ms)
 COLLECTION_DEADLINE=0.1 ENRICHMENT_MAX=0.2 ACTIVE_PROGRESS_WINDOW=2 SPEED_TIME=2 \
   ALLOW_HTTP=1 "$SCRIPT" 1134710 "$D3AA/state.json" "$D3AA" "$C3AA" "$TMP/no-coverage" >/dev/null 2>&1
-ELAPSED=$(( $(date +%s%3N) - START ))
+ELAPSED=$(( $(now_ms) - START ))
 check "active enrichment is not truncated by the fast-path ceiling" \
   '[[ -f "$D3AA/extracted_1134710/source_0001/1134712_9002.manifest" ]]'
 check "collector waits for the active enrichment source to finish" '[[ "$ELAPSED" -ge 400 ]]'
@@ -323,9 +331,9 @@ D3B="$TMP/d3b"; mkdir -p "$D3B"; C3B="$TMP/c3b.bin"; : > "$C3B"
 write_candidate "$C3B" 0 "Invalid exact name" "http://127.0.0.1:$PORT/invalid.zip" 200
 write_candidate "$C3B" 1 "Valid slower peer" "http://127.0.0.1:$PORT/othercovered.zip" 200
 printf '1134711\t9001\n' > "$TMP/coverage-invalid"
-START=$(date +%s%3N)
+START=$(now_ms)
 COLLECTION_DEADLINE=3 COVERAGE_GRACE=0.2 ALLOW_HTTP=1 "$SCRIPT" 1134710 "$D3B/state.json" "$D3B" "$C3B" "$TMP/coverage-invalid" >/dev/null 2>&1
-ELAPSED=$(( $(date +%s%3N) - START ))
+ELAPSED=$(( $(now_ms) - START ))
 check "invalid named manifest cannot satisfy early coverage" '[[ "$ELAPSED" -ge 1500 ]]'
 check "invalid source itself is still collected for its valid Lua" '[[ -f "$D3B/extracted_1134710/source_0000/1134710.lua" ]]'
 check "valid slower coverage source survives" '[[ -f "$D3B/extracted_1134710/source_0001/1134711_9001.manifest" ]]'
@@ -335,9 +343,9 @@ check "valid slower coverage source survives" '[[ -f "$D3B/extracted_1134710/sou
 D4="$TMP/d4"; mkdir -p "$D4"; C4="$TMP/c4.bin"; : > "$C4"
 write_candidate "$C4" 0 "Fast" "http://127.0.0.1:$PORT/fast.zip" 200
 write_candidate "$C4" 1 "Dead" "http://127.0.0.1:$PORT/dead.zip" 200
-START=$(date +%s%3N)
+START=$(now_ms)
 COLLECTION_DEADLINE=2 SPEED_TIME=9 ALLOW_HTTP=1 "$SCRIPT" 1134710 "$D4/state.json" "$D4" "$C4" "$TMP/no-coverage" >/dev/null 2>&1
-ELAPSED=$(( $(date +%s%3N) - START ))
+ELAPSED=$(( $(now_ms) - START ))
 # The exact close time may be earlier when the usable peer finishes while curl
 # processes are still being started. What matters is that the unhealthy peer
 # is bounded well before curl's 9-second inactivity timeout; the next assertion
