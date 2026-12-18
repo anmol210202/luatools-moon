@@ -1650,14 +1650,81 @@ release_asset_info() {
 	fi
 }
 
+# Public GitHub web/Atom endpoints. These are not subject to the 60/hour
+# unauthenticated api.github.com quota, so they are the fallback when GitHub's
+# API is rate-limited or briefly unavailable.
+web_get() {
+	local url="$1" body
+	body="$(curl -fsSL --connect-timeout 15 --max-time 30 \
+		--retry 2 --retry-delay 1 --retry-connrefused \
+		-H 'Accept: application/atom+xml, text/html;q=0.9, */*;q=0.8' \
+		"$url" 2>/dev/null)" || return 1
+	[ -n "$body" ] || return 1
+	printf '%s' "$body"
+}
+
+# Resolve a release asset through github.com HTML/Atom instead of the API.
+# `latest` only considers the newest published release (first atom entry);
+# `any` scans releases newest-first. Returns the same compact object shape as
+# github_release_asset_info, or 2 when GitHub itself could not be read.
+github_web_release_asset_info() {
+	local repo="$1" glob="$2" mode="${3:-latest}"
+	local base="https://github.com/${repo}"
+	local atom tag tags page hrefs href name url tried=0
+	atom="$(web_get "${base}/releases.atom")" || return 2
+	tags="$(printf '%s\n' "$atom" |
+		grep -oE 'href="[^"]*/releases/tag/[^"]+"' |
+		sed -E 's|^href="[^"]*/releases/tag/||; s|"$||' |
+		head -n 50)"
+	[ -n "$tags" ] || { printf '{}'; return 0; }
+	[ "$mode" = "any" ] || tags="$(printf '%s\n' "$tags" | head -n 1)"
+	while IFS= read -r tag; do
+		[ -n "$tag" ] || continue
+		page="$(web_get "${base}/releases/expanded_assets/${tag}")" || continue
+		tried=$((tried + 1))
+		hrefs="$(printf '%s\n' "$page" |
+			grep -oE 'href="[^"]*/releases/download/[^"]+"' |
+			sed -E 's|^href="||; s|"$||')"
+		while IFS= read -r href; do
+			[ -n "$href" ] || continue
+			name="${href%%\?*}"
+			name="${name##*/}"
+			printf '%s' "$name" |
+				jq -e -R --arg glob "$glob" 'select(test($glob))' >/dev/null 2>&1 \
+				|| continue
+			url="$href"
+			case "$url" in
+				http://*|https://*) ;;
+				/*) url="https://github.com${url}" ;;
+				*) url="${base}/${url#./}" ;;
+			esac
+			jq -cn --arg tag "$tag" --arg name "$name" --arg url "$url" \
+				'{tag:$tag, name:$name, url:$url}'
+			return 0
+		done <<< "$hrefs"
+		[ "$mode" = "any" ] || break
+	done <<< "$tags"
+	[ "$tried" -gt 0 ] || return 2
+	printf '{}'
+}
+
 # Resolve a matching GitHub release asset and its fingerprint in ONE request.
 # This avoids stamping metadata from a replacement upload while downloading the
 # URL of the asset it replaced. Returns 2 only when GitHub could not be read.
+# When the API fails (for example, unauthenticated rate limit on a shared IP),
+# fall back to github.com's public release pages, which are not rate-limited.
 github_release_asset_info() {
 	local repo="$1" glob="$2" mode="${3:-latest}" api meta
 	if [ "$mode" = "any" ]; then
 		api="https://api.github.com/repos/${repo}/releases?per_page=50"
-		meta="$(api_get "$api")" || return 2
+	else
+		api="https://api.github.com/repos/${repo}/releases/latest"
+	fi
+	if ! meta="$(api_get "$api")"; then
+		github_web_release_asset_info "$repo" "$glob" "$mode"
+		return $?
+	fi
+	if [ "$mode" = "any" ]; then
 		printf '%s' "$meta" | jq -c --arg glob "$glob" '
 			[ .[] | select(.draft != true and .prerelease != true) as $r
 			  | $r.assets[]? | select(.name | test($glob))
@@ -1665,8 +1732,6 @@ github_release_asset_info() {
 			     size:.size, id:.id, name:.name, url:.browser_download_url} ][0] // {}' \
 			2>/dev/null || printf '{}'
 	else
-		api="https://api.github.com/repos/${repo}/releases/latest"
-		meta="$(api_get "$api")" || return 2
 		printf '%s' "$meta" | jq -c --arg glob "$glob" '
 			.tag_name as $tag | [ .assets[]? | select(.name | test($glob))
 			  | {tag:$tag, asset_at:.created_at, updated_at:.updated_at,

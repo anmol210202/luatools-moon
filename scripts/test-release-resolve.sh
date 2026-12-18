@@ -29,6 +29,9 @@ source "$INSTALL_SH" >/dev/null 2>&1
 MOCK_FAIL=0
 MOCK_JSON=""
 api_get() { [ "${MOCK_FAIL:-0}" = 1 ] && return 1; printf '%s' "$MOCK_JSON"; }
+# Network-free default for the github.com HTML/Atom fallback; individual tests
+# override this when they exercise the fallback itself.
+web_get() { return 1; }
 
 LATEST_JSON_MATCH='{"assets":[{"name":"luatools-linux.zip","browser_download_url":"https://cb/luatools-linux.zip"}]}'
 LATEST_JSON_NOMATCH='{"assets":[{"name":"other.zip","browser_download_url":"https://cb/other.zip"}]}'
@@ -142,6 +145,57 @@ rc=0
 download_resolved_asset /tmp/unused.zip Lumen || rc=$?
 { [ "$rc" -eq 2 ] && [ "$DOWNLOAD_ATTEMPTS" = "$RESOLVED_ASSET_URL" ]; }
 check "download: integrity failure never falls through to another source" $?
+
+# --- github.com fallback when api.github.com is rate-limited ---------------
+
+WEB_ATOM='<feed>
+<entry><link rel="alternate" type="text/html" href="https://github.com/fork/repo/releases/tag/v9.9"/></entry>
+<entry><link rel="alternate" type="text/html" href="https://github.com/fork/repo/releases/tag/v3.1.1"/></entry>
+</feed>'
+WEB_NO_MATCH='<html><a href="/fork/repo/releases/download/v9.9/other.zip">other</a></html>'
+WEB_MATCH='<html>
+<a href="/fork/repo/releases/download/v3.1.1/slsteam-moon-linux-3.1.1-lumen.zip">z</a>
+<a href="/fork/repo/releases/download/v3.1.1/slsteam-moon-linux-3.1.1-lumen.zip.sha256">s</a>
+</html>'
+web_get() {
+	case "$1" in
+		*/releases.atom) printf '%s' "$WEB_ATOM" ;;
+		*/releases/expanded_assets/v9.9) printf '%s' "$WEB_NO_MATCH" ;;
+		*/releases/expanded_assets/v3.1.1) printf '%s' "$WEB_MATCH" ;;
+		*) return 1 ;;
+	esac
+}
+api_get() { return 1; }
+rc=0
+resolve_component_asset stable anmol210202/slsteam-moon dist/slsteam-moon-linux.zip \
+	'^slsteam-moon-linux-.*-lumen\.zip$' any "" || rc=$?
+{ [ "$rc" -eq 0 ] &&
+  [ "$RESOLVED_ASSET_URL" = "https://github.com/fork/repo/releases/download/v3.1.1/slsteam-moon-linux-3.1.1-lumen.zip" ] &&
+  [ "$(printf '%s' "$RESOLVED_ASSET_INFO" | jq -r '.tag')" = v3.1.1 ] &&
+  [ "$(printf '%s' "$RESOLVED_ASSET_INFO" | jq -r '.channel')" = stable ]; }
+check "API rate-limit: web fallback scans releases and picks matching asset" $?
+
+WEB_SINGLE_MATCH='<a href="/fork/repo/releases/download/v9.9/slsteam-moon-linux-9.9-lumen.zip">z</a>'
+web_get() {
+	case "$1" in
+		*/releases.atom) printf '%s' "$WEB_ATOM" ;;
+		*/releases/expanded_assets/v9.9) printf '%s' "$WEB_SINGLE_MATCH" ;;
+		*) return 1 ;;
+	esac
+}
+rc=0
+resolve_component_asset stable anmol210202/slsteam-moon dist/slsteam-moon-linux.zip \
+	'^slsteam-moon-linux-.*-lumen\.zip$' any "" || rc=$?
+{ [ "$rc" -eq 0 ] &&
+  [ "$RESOLVED_ASSET_URL" = "https://github.com/fork/repo/releases/download/v9.9/slsteam-moon-linux-9.9-lumen.zip" ]; }
+check "API rate-limit: any scans newest release first" $?
+
+web_get() { return 1; }
+rc=0
+resolve_component_asset stable anmol210202/slsteam-moon dist/slsteam-moon-linux.zip \
+	'^slsteam-moon-linux-.*-lumen\.zip$' any "" || rc=$?
+{ [ "$rc" -eq 2 ] && [ -z "$RESOLVED_ASSET_URL" ]; }
+check "API rate-limit: both API and web unreachable still reports rc 2" $?
 
 echo ""
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
