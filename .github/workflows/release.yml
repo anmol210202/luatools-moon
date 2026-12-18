@@ -41,7 +41,7 @@ jobs:
 
       - name: Fetch upstream Lumen for cross-repo tests
         run: |
-          # Pin to the last pre-themes Lumen commit compatible with v3.0.1's
+          # Pin to the last pre-themes Lumen commit compatible with v3.0.x's
           # frozen RPC/menu contract; newer Lumen menus add dynamic helpers that
           # this release's contract test intentionally rejects.
           git clone --no-checkout https://github.com/swwayps/lumen.git "$GITHUB_WORKSPACE/../lumen"
