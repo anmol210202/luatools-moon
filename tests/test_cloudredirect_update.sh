@@ -76,7 +76,10 @@ ck "declined fresh install downloads nothing" "0" "$DOWNLOADED"
 # ── installed + already current: do nothing ─────────────────────────────────
 reset_state
 deploy_hook
+: > "$CR_CLI_PATH"
+chmod +x "$CR_CLI_PATH"
 printf '%s\n' "$PUBLISHED_STAMP" > "$CR_SO_STAMP"
+printf '%s\n' "$PUBLISHED_STAMP" > "$CR_CLI_STAMP"
 install_cloudredirect >/dev/null 2>&1
 ck "current install does not ask" "0" "$PROMPTED"
 ck "current install does not download" "0" "$DOWNLOADED"

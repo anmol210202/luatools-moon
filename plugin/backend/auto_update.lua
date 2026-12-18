@@ -36,6 +36,7 @@ function auto_update.check_for_updates_now()
     local github_tag = ""
     local tag_prefix = ""
     local mirror_allowed = false
+    local is_upstream = false
 
     local gh_cfg = cfg.github
     if gh_cfg then
@@ -53,7 +54,8 @@ function auto_update.check_for_updates_now()
         if gh_cfg.tag and gh_cfg.tag ~= "" and not tag then
             return { success = false, error = "Update source tag is invalid" }
         end
-        mirror_allowed = owner == "swwayps" and repo == "luatools-moon"
+        is_upstream = owner == "swwayps" and repo == "luatools-moon"
+        mirror_allowed = is_upstream
             and asset_name == "luatools-linux.zip" and tag == nil
 
         local endpoint = "https://api.github.com/repos/" .. owner .. "/" .. repo .. "/releases/latest"
@@ -124,7 +126,7 @@ function auto_update.check_for_updates_now()
 
     -- Retain the historical redirect only when GitHub answered with a valid
     -- tag but neither release source provided the named archive.
-    if zip_url == "" and guard.tag_name(github_tag) then
+    if zip_url == "" and is_upstream and guard.tag_name(github_tag) then
         zip_url = "https://luatools.vercel.app/api/get-plugin/" .. github_tag
     end
 

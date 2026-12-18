@@ -7,6 +7,8 @@ package.path = "plugin/backend/?.lua;" .. package.path
 local executed
 local mode = "mirror-only"
 local exec_should_fail = false
+local configured_owner = "swwayps"
+local requested_urls = {}
 
 package.preload["utils"] = function()
   return {
@@ -30,9 +32,13 @@ end
 package.preload["http_client"] = function()
   return {
     get = function(url)
+      requested_urls[#requested_urls + 1] = url
       if url:find("api.github.com", 1, true) then
         if mode == "github-primary" then
           return { status = 200, body = "github-fixture" }
+        end
+        if mode == "fork-github" then
+          return { status = 200, body = "fork-fixture" }
         end
         return nil, "offline"
       end
@@ -62,9 +68,19 @@ end
 package.preload["plugin_utils"] = function()
   return {
     read_json = function()
-      return { github = { owner = "swwayps", repo = "luatools-moon", asset_name = "luatools-linux.zip" } }
+      return { github = { owner = configured_owner, repo = "luatools-moon", asset_name = "luatools-linux.zip" } }
     end,
     decode_json = function(body)
+      if body == "fork-fixture" then
+        return {
+          tag_name = "v3.0.1",
+          assets = {{
+            name = "luatools-linux.zip",
+            browser_download_url =
+              "https://github.com/anmol210202/luatools-moon/releases/download/v3.0.1/luatools-linux.zip",
+          }},
+        }
+      end
       if body == "github-fixture" then
         return {
           tag_name = "v2.9",
@@ -154,5 +170,39 @@ exec_should_fail = true
 result = auto_update.check_for_updates_now()
 check("failed update command propagates success=false instead of false success",
   result.success == false and type(result.error) == "string" and result.error ~= "")
+
+-- Fork-owned releases must resolve strictly from the fork's GitHub release.
+-- An upstream mirror or the legacy redirect must never substitute for it.
+exec_should_fail = false
+configured_owner = "anmol210202"
+mode = "fork-github"
+executed = nil
+requested_urls = {}
+result = auto_update.check_for_updates_now()
+local fork_downloads_mirror = false
+for _, url in ipairs(requested_urls) do
+  if url:find("cdn.jsdelivr.net", 1, true) or url:find("luatools.vercel.app", 1, true) then
+    fork_downloads_mirror = true
+  end
+end
+check("fork self-update succeeds from the fork's GitHub release",
+  result.success == true and executed
+    and executed:find("github.com/anmol210202/luatools%-moon/releases", 1) ~= nil
+    and not executed:find("cdn.jsdelivr.net", 1, true))
+check("fork self-update never requests or appends the upstream mirror",
+  not fork_downloads_mirror)
+
+mode = "mirror-only"
+executed = nil
+requested_urls = {}
+result = auto_update.check_for_updates_now()
+fork_downloads_mirror = false
+for _, url in ipairs(requested_urls) do
+  if url:find("cdn.jsdelivr.net", 1, true) or url:find("luatools.vercel.app", 1, true) then
+    fork_downloads_mirror = true
+  end
+end
+check("fork self-update offline reports failure without upstream fallback",
+  result.success == false and executed == nil and not fork_downloads_mirror)
 
 os.exit(failures == 0 and 0 or 1)

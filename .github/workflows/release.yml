@@ -39,6 +39,14 @@ jobs:
             echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Fetch upstream Lumen for cross-repo tests
+        run: |
+          # Pin to the last pre-themes Lumen commit compatible with v3.0.1's
+          # frozen RPC/menu contract; newer Lumen menus add dynamic helpers that
+          # this release's contract test intentionally rejects.
+          git clone --no-checkout https://github.com/swwayps/lumen.git "$GITHUB_WORKSPACE/../lumen"
+          git -C "$GITHUB_WORKSPACE/../lumen" checkout --detach af3b265
+
       - name: Test
         run: |
           scripts/check-release-version.sh "${{ steps.tag.outputs.name }}"
@@ -58,9 +66,9 @@ jobs:
         run: |
           tag="${{ steps.tag.outputs.name }}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/luatools-linux.zip --clobber
+            gh release upload "$tag" dist/luatools-linux.zip dist/luatools-linux.zip.sha256 --clobber
           else
-            gh release create "$tag" dist/luatools-linux.zip \
+            gh release create "$tag" dist/luatools-linux.zip dist/luatools-linux.zip.sha256 \
               --title "$tag" \
               --generate-notes
           fi

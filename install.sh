@@ -4,7 +4,7 @@
 # ============================================================================
 #  Installs the full stack in a single command:
 #
-#    curl -fsSL https://raw.githubusercontent.com/swwayps/luatools-moon/main/install.sh | bash
+#    curl -fsSL https://raw.githubusercontent.com/anmol210202/luatools-moon/main/install.sh | bash
 #
 #  Pipeline:
 #    1. Pre-flight checks (not-root, x86_64, internet, NATIVE Steam).
@@ -34,7 +34,7 @@ OPT_LUMEN_CHANNEL="stable"
 # ----------------------------------------------------------------------------
 # Repositories / release sources
 # ----------------------------------------------------------------------------
-SLS_REPO="swwayps/slsteam-moon"
+SLS_REPO="anmol210202/slsteam-moon"
 SLS_ASSET_PREFIX="slsteam-moon-linux"          # asset is slsteam-moon-linux-<ver>.zip
 SLS_BETA_PATH="dist/slsteam-moon-linux.zip"
 # Lumen line: pick the newest release whose asset is the Lumen wrapper build
@@ -42,7 +42,7 @@ SLS_BETA_PATH="dist/slsteam-moon-linux.zip"
 # new version (e.g. v2.5-lumen) needs no installer edit.
 SLS_ASSET_GLOB="^${SLS_ASSET_PREFIX}-.*-lumen\\.zip$"
 
-PLUGIN_REPO="swwayps/luatools-moon"
+PLUGIN_REPO="anmol210202/luatools-moon"
 PLUGIN_ASSET="luatools-linux.zip"
 PLUGIN_BETA_PATH="dist/luatools-linux.zip"
 PLUGIN_NAME="luatools"                          # plugin.json "name"
@@ -52,8 +52,9 @@ LUMEN_ASSET="lumen-linux.zip"
 LUMEN_BETA_PATH="dist/lumen-linux.zip"
 LUMEN_DIR="$HOME/.local/share/Lumen"            # binary + lua/ + luatools/
 
-# Stable release fallback. The manifest is small and mutable; every archive URL
-# inside it is pinned to the mirror commit that introduced those exact bytes.
+# Upstream release mirror fallback (used for Lumen only). The fork components
+# resolve from their own GitHub releases and never fall back to upstream's
+# manifest, which would install the wrong unpatched backend/plugin.
 RELEASE_MIRROR_MANIFEST="https://cdn.jsdelivr.net/gh/swwayps/jsdelivr@main/manifest.json"
 
 # CloudRedirect hook (the patched 32-bit cloud_redirect.so) lives in its own
@@ -1714,7 +1715,7 @@ resolve_component_asset() {
 	local channel="$1" repo="$2" beta_path="$3" stable_glob="$4"
 	local stable_mode="${5:-latest}" mirror_key="${6:-}"
 	local beta_info="" github_info="{}" mirror_info="{}" url=""
-	local github_rc=0 mirror_rc=0
+	local github_rc=0 mirror_rc=2
 	RESOLVED_ASSET_URL=""
 	RESOLVED_ASSET_INFO="{}"
 	RESOLVED_FALLBACK_URL=""
@@ -1737,6 +1738,7 @@ resolve_component_asset() {
 	github_info="$(github_release_asset_info "$repo" "$stable_glob" "$stable_mode")" \
 		|| github_rc=$?
 	if [ -n "$mirror_key" ]; then
+		mirror_rc=0
 		mirror_info="$(mirror_release_asset_info "$mirror_key")" || mirror_rc=$?
 	fi
 
@@ -2029,7 +2031,7 @@ install_slsteam_moon() {
 	log_info "$(L "Resolving the latest slsteam-moon (Lumen) release" \
 	             "Buscando a última release do slsteam-moon (Lumen)")"
 	resolve_component_asset "$OPT_SLS_CHANNEL" "$SLS_REPO" "$SLS_BETA_PATH" \
-		"$SLS_ASSET_GLOB" any slsteam-moon || rc=$?
+		"$SLS_ASSET_GLOB" any "" || rc=$?
 	if [ "${rc:-0}" -eq 2 ]; then fail "$(forge_unreachable_msg)"; fi
 	if [ "${rc:-0}" -ne 0 ]; then
 		fail "$(L "Could not find a slsteam-moon (Lumen) release asset." \
@@ -2208,7 +2210,7 @@ install_plugin() {
 	log_info "$(L "Resolving latest LuaTools plugin release" \
 	             "Buscando a última release do plugin LuaTools")"
 	resolve_component_asset "$OPT_PLUGIN_CHANNEL" "$PLUGIN_REPO" "$PLUGIN_BETA_PATH" \
-		'^luatools-linux\.zip$' latest plugin || rc=$?
+		'^luatools-linux\.zip$' latest "" || rc=$?
 	if [ "${rc:-0}" -eq 2 ]; then fail "$(forge_unreachable_msg)"; fi
 	if [ "${rc:-0}" -ne 0 ]; then
 		fail "$(L "Could not find the plugin release asset." \

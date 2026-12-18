@@ -21,6 +21,15 @@ source "$INSTALL_SH" >/dev/null 2>&1
   [ "$LUMEN_BETA_PATH" = "dist/lumen-linux.zip" ]; }
 check "each component has a future-compatible beta artifact path" $?
 
+{ [ "$SLS_REPO" = "anmol210202/slsteam-moon" ] &&
+  [ "$PLUGIN_REPO" = "anmol210202/luatools-moon" ]; }
+check "fork components resolve from the fork's GitHub releases" $?
+
+update_repo="$(jq -r '.github.owner + "/" + .github.repo' "$SCRIPT_DIR/../plugin/backend/update.json")"
+{ [ "$update_repo" = "anmol210202/luatools-moon" ] &&
+  [ "$(jq -r '.github.asset_name' "$SCRIPT_DIR/../plugin/backend/update.json")" = "luatools-linux.zip" ]; }
+check "plugin self-update points at the fork release asset" $?
+
 MOCK_API_FAIL=0
 MOCK_API_JSON='{"sha":"0123456789abcdef","size":4321,"download_url":"https://raw.example/lumen.zip"}'
 API_URL_FILE="$(mktemp)"
@@ -46,9 +55,14 @@ if beta_asset_info "swwayps/lumen" "dist/lumen-linux.zip" >/dev/null; then r=1; 
 check "missing beta artifact is unavailable" "$r"
 
 # Mock stable resolution so selection can be tested without network access.
-latest_release_asset_url() { printf 'https://stable.example/component.zip'; }
-any_release_asset_url() { printf 'https://stable.example/component-any.zip'; }
-release_asset_info() { printf '{"tag":"v9","id":99,"size":9000}'; }
+# resolve_component_asset uses github_release_asset_info for Stable; the beta
+# endpoint is still exercised through the api_get mock above.
+github_release_asset_info() {
+  case "${3:-latest}" in
+    any) printf '{"tag":"v9","id":99,"size":9000,"url":"https://stable.example/component-any.zip"}' ;;
+    *)   printf '{"tag":"v9","id":99,"size":9000,"url":"https://stable.example/component.zip"}' ;;
+  esac
+}
 log_warn() { :; }
 
 MOCK_API_JSON='{"sha":"beta-sha","size":123,"download_url":"https://beta.example/component.zip"}'
@@ -72,6 +86,16 @@ resolve_component_asset stable repo dist/component.zip '^component\\.zip$' any; 
   [ "$RESOLVED_ASSET_URL" = https://stable.example/component-any.zip ] &&
   [ "$(printf '%s' "$RESOLVED_ASSET_INFO" | jq -r '.channel')" = stable ]; }
 check "Stable selection skips beta and supports any-release resolution" $?
+
+# Fork components have no upstream mirror fallback: a GitHub outage must be
+# reported as unreachable (rc 2), not as a missing release asset (rc 3).
+api_get() { return 1; }
+github_release_asset_info() { return 2; }
+rc=0
+resolve_component_asset stable anmol210202/slsteam-moon dist/slsteam-moon-linux.zip \
+	'^slsteam-moon-linux-.*-lumen\.zip$' any "" || rc=$?
+{ [ "$rc" -eq 2 ] && [ -z "$RESOLVED_ASSET_URL" ]; }
+check "fork component GitHub failure reports unreachable" $?
 
 echo ""
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
