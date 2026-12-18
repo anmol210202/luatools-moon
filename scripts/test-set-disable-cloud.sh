@@ -32,6 +32,7 @@ check() { # $1 desc  $2 result(0/1)
 
 TESTHOME="$(mktemp -d)"
 export HOME="$TESTHOME"
+export XDG_CONFIG_HOME="$HOME/.config"
 export SLSPLUGIN_LIB_ONLY=1
 
 # shellcheck disable=SC1090
