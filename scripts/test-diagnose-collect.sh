@@ -176,6 +176,7 @@ printf '{"token":"LUMEN_RPC_SECRET"}\n' > "$FAKE/.local/share/Lumen/session.json
 # desktop-fallback marker wins over a launcher state, and state files are
 # accepted only when their bytes are exactly one canonical value plus newline.
 export HOME="$FAKE"
+export XDG_CONFIG_HOME="$FAKE/.config"
 POLICY_STATE="$FAKE/.local/state/slsteam-moon/coverage.policy"
 mkdir -p "$(dirname "$POLICY_STATE")"
 printf 'launcher\n' > "$POLICY_STATE"
