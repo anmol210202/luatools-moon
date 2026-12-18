@@ -47,14 +47,15 @@ PLUGIN_ASSET="luatools-linux.zip"
 PLUGIN_BETA_PATH="dist/luatools-linux.zip"
 PLUGIN_NAME="luatools"                          # plugin.json "name"
 
-LUMEN_REPO="swwayps/lumen"
+LUMEN_REPO="anmol210202/lumen"
 LUMEN_ASSET="lumen-linux.zip"
 LUMEN_BETA_PATH="dist/lumen-linux.zip"
 LUMEN_DIR="$HOME/.local/share/Lumen"            # binary + lua/ + luatools/
 
-# Upstream release mirror fallback (used for Lumen only). The fork components
-# resolve from their own GitHub releases and never fall back to upstream's
-# manifest, which would install the wrong unpatched backend/plugin.
+# Upstream release manifest URL. Fork components (slsteam-moon, Lumen and this
+# plugin) resolve only from their own anmol210202 GitHub releases: falling back
+# to upstream's manifest would install unpatched swwayps builds. The URL is
+# kept only as an alternate connectivity probe in check_internet().
 RELEASE_MIRROR_MANIFEST="https://cdn.jsdelivr.net/gh/swwayps/jsdelivr@main/manifest.json"
 
 # CloudRedirect hook (the patched 32-bit cloud_redirect.so) lives in its own
@@ -2150,7 +2151,7 @@ install_lumen() {
 	dest="$LUMEN_DIR"
 	log_info "$(L "Resolving latest Lumen release" "Buscando a última release do Lumen")"
 	resolve_component_asset "$OPT_LUMEN_CHANNEL" "$LUMEN_REPO" "$LUMEN_BETA_PATH" \
-		'^lumen-linux\.zip$' latest lumen || rc=$?
+		'^lumen-linux\.zip$' latest "" || rc=$?
 	if [ "${rc:-0}" -eq 2 ]; then fail "$(forge_unreachable_msg)"; fi
 	if [ "${rc:-0}" -ne 0 ]; then
 		fail "$(L "Could not find the Lumen release asset." \

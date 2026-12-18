@@ -22,7 +22,8 @@ source "$INSTALL_SH" >/dev/null 2>&1
 check "each component has a future-compatible beta artifact path" $?
 
 { [ "$SLS_REPO" = "anmol210202/slsteam-moon" ] &&
-  [ "$PLUGIN_REPO" = "anmol210202/luatools-moon" ]; }
+  [ "$PLUGIN_REPO" = "anmol210202/luatools-moon" ] &&
+  [ "$LUMEN_REPO" = "anmol210202/lumen" ]; }
 check "fork components resolve from the fork's GitHub releases" $?
 
 update_repo="$(jq -r '.github.owner + "/" + .github.repo' "$SCRIPT_DIR/../plugin/backend/update.json")"
@@ -40,18 +41,18 @@ api_get() {
 	printf '%s' "$MOCK_API_JSON"
 }
 
-info="$(beta_asset_info "swwayps/lumen" "dist/lumen-linux.zip")"; rc=$?
+info="$(beta_asset_info "anmol210202/lumen" "dist/lumen-linux.zip")"; rc=$?
 { [ "$rc" -eq 0 ] &&
   [ "$(printf '%s' "$info" | jq -r '.tag')" = beta ] &&
   [ "$(printf '%s' "$info" | jq -r '.channel')" = beta ] &&
   [ "$(printf '%s' "$info" | jq -r '.id')" = 0123456789abcdef ] &&
   [ "$(printf '%s' "$info" | jq -r '.download_url')" = https://raw.example/lumen.zip ]; }
 check "beta metadata becomes an installable fingerprint" $?
-[ "$(cat "$API_URL_FILE")" = "https://api.github.com/repos/swwayps/lumen/contents/dist/lumen-linux.zip?ref=beta" ]
+[ "$(cat "$API_URL_FILE")" = "https://api.github.com/repos/anmol210202/lumen/contents/dist/lumen-linux.zip?ref=beta" ]
 check "beta metadata uses the branch contents endpoint" $?
 
 MOCK_API_JSON='{"message":"Not Found"}'
-if beta_asset_info "swwayps/lumen" "dist/lumen-linux.zip" >/dev/null; then r=1; else r=0; fi
+if beta_asset_info "anmol210202/lumen" "dist/lumen-linux.zip" >/dev/null; then r=1; else r=0; fi
 check "missing beta artifact is unavailable" "$r"
 
 # Mock stable resolution so selection can be tested without network access.
@@ -96,6 +97,13 @@ resolve_component_asset stable anmol210202/slsteam-moon dist/slsteam-moon-linux.
 	'^slsteam-moon-linux-.*-lumen\.zip$' any "" || rc=$?
 { [ "$rc" -eq 2 ] && [ -z "$RESOLVED_ASSET_URL" ]; }
 check "fork component GitHub failure reports unreachable" $?
+
+rc=0
+resolve_component_asset stable anmol210202/lumen dist/lumen-linux.zip \
+	'^lumen-linux\.zip$' latest "" || rc=$?
+{ [ "$rc" -eq 2 ] && [ -z "$RESOLVED_ASSET_URL" ] &&
+  [ -z "${RESOLVED_FALLBACK_URL:-}" ]; }
+check "fork Lumen GitHub failure reports unreachable without upstream mirror" $?
 
 echo ""
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; fi
